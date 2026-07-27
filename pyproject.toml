@@ -1,0 +1,32 @@
+[project]
+name = "react-agent"
+version = "0.1.0"
+description = "A from-scratch ReAct (Reason + Act) planning agent with hand-built loop guards."
+requires-python = ">=3.11"
+authors = [
+    { name = "Shanmukha Sai Sumanth Yenneti", email = "shanmukha.yenneti@gmail.com" }
+]
+dependencies = [
+    "pydantic>=2.7",
+    "rich>=13.7",
+    "ddgs>=9.0",
+]
+
+[project.scripts]
+react = "react_agent.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration'"
+markers = [
+    "integration: live tests that call a real Ollama server (slow, requires local model).",
+]
