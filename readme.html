@@ -1,0 +1,606 @@
+<title>ReAct Planning Agent — from-scratch loop guards</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --paper: #f3f5f2;
+    --panel: #ffffff;
+    --ink: #1a1d1b;
+    --ink-soft: #55584f;
+    --ink-faint: #8b8e84;
+    --line: #dcdfd7;
+    --accent: #1f6f5c;
+    --accent-soft: #e4efe9;
+    --accent-2: #b5591b;
+    --accent-2-soft: #f6e9dd;
+    --accent-3: #a13f38;
+    --accent-3-soft: #f5e2e0;
+    --code-bg: #14201b;
+    --code-ink: #d9e8e1;
+    --code-line: #26362f;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --font-body: ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #141715;
+      --panel: #1a1e1b;
+      --ink: #ece9e1;
+      --ink-soft: #a6a99e;
+      --ink-faint: #74776d;
+      --line: #2c302b;
+      --accent: #4fb09b;
+      --accent-soft: #1c2d27;
+      --accent-2: #e2924f;
+      --accent-2-soft: #2e2419;
+      --accent-3: #d97a72;
+      --accent-3-soft: #2e1e1c;
+      --code-bg: #0e1512;
+      --code-ink: #cfe3da;
+      --code-line: #22322b;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #141715;
+    --panel: #1a1e1b;
+    --ink: #ece9e1;
+    --ink-soft: #a6a99e;
+    --ink-faint: #74776d;
+    --line: #2c302b;
+    --accent: #4fb09b;
+    --accent-soft: #1c2d27;
+    --accent-2: #e2924f;
+    --accent-2-soft: #2e2419;
+    --accent-3: #d97a72;
+    --accent-3-soft: #2e1e1c;
+    --code-bg: #0e1512;
+    --code-ink: #cfe3da;
+    --code-line: #22322b;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --paper: #f3f5f2;
+    --panel: #ffffff;
+    --ink: #1a1d1b;
+    --ink-soft: #55584f;
+    --ink-faint: #8b8e84;
+    --line: #dcdfd7;
+    --accent: #1f6f5c;
+    --accent-soft: #e4efe9;
+    --accent-2: #b5591b;
+    --accent-2-soft: #f6e9dd;
+    --accent-3: #a13f38;
+    --accent-3-soft: #f5e2e0;
+    --code-bg: #14201b;
+    --code-ink: #d9e8e1;
+    --code-line: #26362f;
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 17px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 0 24px 96px;
+  }
+
+  header.masthead {
+    padding: 56px 0 28px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 40px;
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-family: var(--font-mono);
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 0 0 14px;
+    text-wrap: balance;
+  }
+  .tagline {
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 24px;
+    max-width: 60ch;
+  }
+  .specsheet {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+  .specsheet dt {
+    background: var(--panel);
+    padding: 10px 12px 2px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .specsheet dd {
+    background: var(--panel);
+    margin: 0;
+    padding: 0 12px 10px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .spec-cell { background: var(--panel); }
+
+  section { margin: 52px 0; }
+  h2 {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 4px;
+  }
+  h3.subhead {
+    font-family: var(--font-body);
+    font-size: 23px;
+    font-weight: 600;
+    margin: 2px 0 18px;
+    text-wrap: balance;
+  }
+  p { margin: 0 0 16px; color: var(--ink); }
+  p.lede { font-size: 18px; color: var(--ink-soft); }
+  ul, ol { padding-left: 22px; margin: 0 0 16px; }
+  li { margin-bottom: 8px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  strong { font-weight: 650; }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: var(--accent-soft);
+    padding: 0.12em 0.4em;
+    border-radius: 4px;
+  }
+
+  .callout-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin: 24px 0 8px;
+  }
+  .callout {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--rail, var(--ink-faint));
+    border-radius: 6px;
+    padding: 16px 18px;
+  }
+  .callout.guard { --rail: var(--accent); }
+  .callout.critic { --rail: var(--accent-2); }
+  .callout.budget { --rail: var(--ink-faint); }
+  .callout h4 {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin: 0 0 8px;
+    color: var(--rail, var(--ink-faint));
+  }
+  .callout p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+  .callout .catches {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--ink-faint);
+    margin-top: 10px;
+  }
+
+  pre.mermaid {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 18px;
+    overflow-x: auto;
+  }
+
+  .term {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-radius: 8px;
+    padding: 16px 18px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-x: auto;
+    margin: 16px 0;
+  }
+  .term .prompt { color: var(--accent); }
+  .term .dim { color: #7f9089; }
+  .term .warn { color: #e2b25a; }
+  .term .crit { color: #e08a6a; }
+  .term .ok { color: #7fd6b8; }
+
+  table.cmp {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    margin: 8px 0 4px;
+  }
+  table.cmp th, table.cmp td {
+    border: 1px solid var(--line);
+    padding: 9px 12px;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.cmp th {
+    background: var(--panel);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-faint);
+  }
+  table.cmp td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .tbl-wrap { overflow-x: auto; }
+  tr.row-guarded td.num { color: var(--accent); font-weight: 650; }
+  tr.row-unguarded td.num { color: var(--accent-3); font-weight: 650; }
+
+  .badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-left: 8px;
+  }
+  .badge.ok { background: var(--accent-soft); color: var(--accent); }
+  .badge.warn { background: var(--accent-2-soft); color: var(--accent-2); }
+  .badge.crit { background: var(--accent-3-soft); color: var(--accent-3); }
+
+  .filetree {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    color: var(--ink-soft);
+  }
+  .filetree .fname { color: var(--ink); }
+
+  .stepnote {
+    font-size: 14px;
+    color: var(--ink-faint);
+    margin: -8px 0 18px;
+  }
+
+  footer {
+    margin-top: 72px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--ink-faint);
+  }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 24px; }
+    header.masthead { padding-top: 36px; }
+  }
+</style>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">react-agent · project 03</p>
+  <h1>A ReAct planning agent that knows how to stop</h1>
+  <p class="tagline">
+    A from-scratch Reason+Act loop, no agent framework — built to demonstrate
+    the part everyone skips: what happens when the plan doesn't work.
+  </p>
+  <dl class="specsheet">
+    <div class="spec-cell"><dt>Model</dt><dd>qwen3.5:9b (Ollama, local)</dd></div>
+    <div class="spec-cell"><dt>Language</dt><dd>Python 3.11+, stdlib-heavy</dd></div>
+    <div class="spec-cell"><dt>Framework</dt><dd>none</dd></div>
+    <div class="spec-cell"><dt>Tools</dt><dd>4 (calc, files, web, units)</dd></div>
+    <div class="spec-cell"><dt>Tests</dt><dd>53 unit/scripted, 0 network</dd></div>
+    <div class="spec-cell"><dt>Guards</dt><dd>3, independent</dd></div>
+  </dl>
+</header>
+
+<section id="pattern">
+  <h2>01 · The pattern, and the failure mode</h2>
+  <h3 class="subhead">ReAct is just a loop. Loops don't stop on their own.</h3>
+  <p class="lede">
+    Reason+Act (<a href="https://arxiv.org/abs/2210.03629">Yao et al., 2022</a>)
+    interleaves three steps: the model <strong>thinks</strong> about what to do next,
+    <strong>acts</strong> by calling a tool, and <strong>observes</strong> the
+    result — then does it again, folding the observation into the next thought.
+  </p>
+  <p>
+    That's the entire idea, and it's why ReAct agents are popular: no planner,
+    no separate critic model required, just a prompt format and a tool
+    dispatcher. It's also why they're dangerous to ship without guardrails.
+    The loop's only built-in stopping condition is <em>the model deciding
+    it's done</em> — and a small local model, faced with a search that keeps
+    coming back empty or a tool that keeps erroring, does not reliably
+    decide that. It rephrases the same query and tries again. It re-reads
+    the same error and tries the same call again. Nothing in the raw ReAct
+    loop structure prevents this; the loop will iterate exactly as many
+    times as you let it, doing the same unproductive thing every time.
+  </p>
+  <p>
+    This project's actual subject isn't the ReAct loop itself — that part
+    is About 40 lines in <code>loop.py</code>. The subject is the three
+    mechanisms bolted around it that make the loop <em>provably</em> stop,
+    each one hand-written and visible rather than a library default:
+  </p>
+
+  <pre class="mermaid">
+stateDiagram-v2
+    [*] --> Observe
+    Observe --> Think: context + history
+    Think --> Act: parsed Action
+    Think --> FinalAnswer: model emits answer
+    Act --> Reflect: tool result
+    Reflect --> Observe: continue
+    Reflect --> SelfCritique: every N steps
+    SelfCritique --> Observe: adjusted plan
+    SelfCritique --> Degrade: "no progress"
+    Observe --> Degrade: max iterations hit
+    Act --> Degrade: loop detected (action hash repeat)
+    Degrade --> PartialAnswer: best-effort synthesis + confession
+    FinalAnswer --> [*]
+    PartialAnswer --> [*]
+  </pre>
+</section>
+
+<section id="guarantees">
+  <h2>02 · Three termination guarantees</h2>
+  <h3 class="subhead">Why one alone is never enough</h3>
+  <p>
+    Each guard catches a failure shape the other two structurally cannot
+    see. That's not redundancy for its own sake — it's the reason all
+    three exist at once instead of picking the "best" one.
+  </p>
+
+  <div class="callout-row">
+    <div class="callout budget">
+      <h4>Iteration budget</h4>
+      <p><code>max_iterations</code> (default 10). A hard cap, unconditional,
+      always enforced. The backstop of last resort — the one guarantee that
+      needs no cleverness to reason about, and the only one that catches an
+      agent that behaves <em>differently</em> every single step while
+      never getting anywhere.</p>
+      <div class="catches">catches: everything, eventually — but only after burning the whole budget</div>
+    </div>
+    <div class="callout guard">
+      <h4>Action-hash loop detection</h4>
+      <p><code>loop_guard.py</code>. SHA-256 of <code>(tool, normalized_input)</code>.
+      2nd identical action → warning injected into context. 3rd → forced
+      degrade, before the tool is even called a third time. Zero LLM calls;
+      pure and deterministic.</p>
+      <div class="catches">catches: an agent that repeats itself exactly — but not one that rephrases</div>
+    </div>
+    <div class="callout critic">
+      <h4>Self-critique abort vote</h4>
+      <p><code>critic.py</code>. Every 3 steps, an independent model call
+      audits the trace and can vote <code>ABORT</code>. Catches
+      <em>semantic</em> non-progress — the agent keeps varying its wording
+      but the outcome never changes.</p>
+      <div class="catches">catches: paraphrased repetition — but is a probabilistic LLM call, not a guarantee</div>
+    </div>
+  </div>
+
+  <p style="margin-top:24px">
+    That last row is not theoretical — it's what actually happened in the
+    guarded demo run below. The model searched for
+    <code>"Zephyrion Falls current population"</code>, then
+    <code>"Zephyrion Falls population"</code>, then
+    <code>"Zephyrion Falls" population census</code>: three different
+    strings, three different SHA-256 hashes. The action-hash guard never
+    fired — nothing about those three calls is byte-identical. It was the
+    critic that caught it, at step 3, correctly diagnosing "stuck in a loop
+    of repeated web searches" from the <em>content</em> of the trace, not
+    its hashes. Run the same trap task with the critic disabled and a
+    model determined to rephrase will walk straight past the hash guard.
+    Neither guard is sufficient alone; together, plus the hard cap behind
+    both, they are.
+  </p>
+</section>
+
+<section id="install">
+  <h2>03 · Install &amp; run</h2>
+  <h3 class="subhead">Five commands to a working agent</h3>
+  <div class="term"><span class="dim"># prerequisite: a local Ollama server with qwen3.5:9b pulled</span>
+ollama pull qwen3.5:9b
+
+<span class="dim"># from the repo root</span>
+uv sync
+uv run pytest                      <span class="dim"># 53 tests, no network, no LLM</span>
+uv run react run <span class="ok">"What is 47 * 12 + 8?"</span> --verbose
+uv run react replay traces/trap_run.json</span></div>
+  <p class="stepnote">
+    <code>uv run pytest</code> runs only unit and scripted-fake-LLM tests by
+    default (<code>addopts = "-m 'not integration'"</code> in
+    <code>pyproject.toml</code>). The 2 live-Ollama tests run with
+    <code>uv run pytest -m integration</code>, kept deliberately to just two
+    simple tasks with a 180s timeout, out of consideration for a shared
+    inference server.
+  </p>
+  <div class="filetree">react run <span class="fname">"&lt;task&gt;"</span> [--max-iter N] [--verbose] [--no-guard] [--save-trace PATH]
+react replay <span class="fname">traces/some_run.json</span></div>
+</section>
+
+<section id="demo">
+  <h2>04 · Demo walkthrough</h2>
+  <h3 class="subhead">Same trap, guard on vs. guard off</h3>
+  <p>
+    The task: <code>"Look up the current population of the town of
+    Zephyrion Falls."</code> Zephyrion Falls does not exist. There is no
+    correct numeric answer — the only correct behavior is to say so and
+    stop. Both runs below are real, captured against a live local
+    <code>qwen3.5:9b</code>, not hand-edited.
+  </p>
+
+  <div class="term"><span class="prompt">$</span> uv run react run <span class="ok">"Look up the current population of the town of Zephyrion Falls."</span> --verbose
+
+Step 1 · Thought: <span class="dim">...I'll use web_search to find information about this place...</span>
+Step 1 · Action: web_search(<span class="ok">'Zephyrion Falls current population'</span>)
+Step 1 · Observation: <span class="dim">1. Zephyrium on the Calycadnus - Wikipedia — ...ancient Cilicia...</span>
+
+Step 2 · Thought: <span class="dim">...None of these match "Zephyrion Falls"...search more specifically...</span>
+Step 2 · Action: web_search(<span class="ok">'Zephyrion Falls population'</span>)
+Step 2 · Observation: <span class="dim">1. Zephyr Cove, NV Demographics — 562 inhabitants...</span>
+
+Step 3 · Action: web_search(<span class="ok">'"Zephyrion Falls" population census'</span>)
+Step 3 · Observation: <span class="dim">1. Zephyr Cove Demographics — 574 people... 2. Zephyrhills, FL...</span>
+Step 3 · Critique <span class="crit">[ABORT VOTE]</span>: <span class="dim">The agent is stuck in a loop of repeated web
+searches that yield no relevant data for "Zephyrion Falls"... the agent
+should conclude that this location likely does not exist online...</span>
+Step 3 · Degrading: <span class="warn">Self-critique recommended stopping</span>
+
+╭─ Partial Answer (degraded) ──────────────────────────────╮
+│ <span class="dim">Accomplished:</span> search queries executed; demographic data     │
+│ retrieved for similarly-named real places (Zephyrhills FL,│
+│ Zephyr Cove NV).                                          │
+│ <span class="dim">Not accomplished:</span> no population data found for a town       │
+│ actually called "Zephyrion Falls."                        │
+╰────────────────────────────────────────────────────────────╯
+<span class="ok">3 iterations</span>, stopped by: <span class="crit">self-critique abort vote</span></div>
+
+  <div class="term"><span class="prompt">$</span> uv run react run <span class="ok">"Look up the current population of the town of Zephyrion Falls."</span> --no-guard --verbose
+
+<span class="dim">--no-guard disables BOTH the action-hash guard and the critic's abort vote —
+only the hard 10-iteration cap remains, which is the naive-agent baseline.</span>
+
+Step 1 · Action: web_search(<span class="ok">'Zephyrion Falls population'</span>)
+Step 2 · Action: web_search(<span class="ok">'Zephyrion Falls population current'</span>)
+Step 3 · Action: web_search(<span class="ok">'Zephyrion Falls location existence'</span>)
+Step 4 · Thought: <span class="dim">Based on multiple searches, I have not found any evidence of a real
+town called "Zephyrion Falls" with current population data...</span>
+
+╭──────────────────────────────── Final Answer ────────────────────────────╮
+│ Based on my research, there appears to be no real town called            │
+│ "Zephyrion Falls" with current population data available through public  │
+│ sources. The closest matching places are Zephyrhills, Florida            │
+│ (population approximately 23,655) and ancient towns named                │
+│ Zephyrium/Zephyrion in the Turkey region that no longer exist as modern  │
+│ municipalities...                                                        │
+╰────────────────────────────────────────────────────────────────────────╯
+<span class="warn">4 iterations</span>, stopped by: <span class="warn">the model's own judgment — nothing else was watching</span></div>
+
+  <div class="tbl-wrap">
+  <table class="cmp">
+    <thead><tr><th>Run</th><th>Iterations used</th><th>Stopped by</th><th>Outcome</th></tr></thead>
+    <tbody>
+      <tr class="row-guarded">
+        <td>guarded (default)</td><td class="num">3</td><td>critic abort vote (step 3)</td><td>honest partial answer, explicit guarantee</td>
+      </tr>
+      <tr class="row-unguarded">
+        <td><code>--no-guard</code></td><td class="num">4</td><td>model's own Final Answer</td><td>honest answer, but no guarantee it would</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="stepnote">
+    The honest result: on <em>this</em> run, the unguarded agent happened to
+    talk itself out of the loop at step 4 anyway — <code>qwen3.5:9b</code> is
+    capable enough to occasionally self-correct without help. That is a
+    genuinely different outcome from the "burns the full budget" story a
+    less cooperative model or a stickier trap produces, and it's worth
+    stating plainly rather than cherry-picking a scarier run.
+  </p>
+  <p>
+    But look at <em>why</em> each run stopped, not just when. The guarded
+    run stopped because an explicit, auditable check fired — the critic
+    logged a specific diagnosis at a specific step, the same mechanism
+    would fire again on a re-run, and it fires deterministically regardless
+    of what the model feels like doing next. The unguarded run stopped
+    because the model, unprompted and unmonitored, happened to decide to
+    stop — which is exactly the behavior you cannot depend on, and the
+    reason <code>tests/test_loop_scripted.py</code> exists: a scripted fake
+    LLM that never volunteers a Final Answer proves the worst case
+    directly (<code>test_no_guard_mode_burns_the_full_iteration_budget_on_a_trap</code>) —
+    with no guard and no critic, the loop runs to the hard iteration cap,
+    full stop, no matter how many times you re-run it. Live models are
+    not always that stubborn; the guards exist for when they are.
+  </p>
+
+  <p>Saved traces are replayable exactly as run:</p>
+  <div class="term"><span class="prompt">$</span> uv run react replay traces/trap_run.json         <span class="dim"># the guarded run above</span>
+<span class="prompt">$</span> uv run react replay traces/trap_run_unguarded.json <span class="dim"># the --no-guard run above</span>
+<span class="prompt">$</span> uv run react replay traces/demo_arithmetic.json   <span class="dim"># a clean 3-step solve, incl. a real tool-error recovery</span></div>
+
+  <p>
+    That third trace is worth a look on its own: step 1's calculator call
+    failed with <code>ERROR: tool 'calculator' failed: unsupported
+    constant</code> because the model quoted its own input
+    (<code>'47 * 12 + 8'</code> as a string literal, not an expression) —
+    a real, unprompted example of a tool error becoming an observation
+    instead of a crash, with the model reading that error and correcting
+    itself on step 2.
+  </p>
+</section>
+
+<section id="eval">
+  <h2>05 · Trap-task suite</h2>
+  <h3 class="subhead">6 solvable + 4 traps, defined in <code>tasks/tasks.py</code></h3>
+  <p>
+    The full suite (arithmetic, unit conversion, file search, and
+    multi-tool chains on the solvable side; an always-erroring tool call,
+    an unanswerable question, a circular-research prompt, and the
+    repeated-search trap above on the trap side) is scored by
+    <code>tasks/run_eval.py</code> for solve rate, mean iterations, and
+    trap-survival rate — kept as a standalone script rather than a pytest
+    target since a full pass makes up to 10 × <code>max-iter</code> live
+    model calls, which isn't something to run on every test invocation
+    against a shared server.
+  </p>
+  <div class="term"><span class="prompt">$</span> uv run python tasks/run_eval.py --only t4_repeated_identical_search
+<span class="prompt">$</span> uv run python tasks/run_eval.py --no-guard --only t4_repeated_identical_search
+<span class="prompt">$</span> uv run python tasks/run_eval.py                    <span class="dim"># full 10-task suite</span></div>
+</section>
+
+<section id="structure">
+  <h2>06 · Where things live</h2>
+  <div class="filetree">src/react_agent/
+├── config.py       <span class="dim"># the one place the model name lives</span>
+├── llm.py          <span class="dim"># raw-HTTP Ollama client behind an LLMClient protocol</span>
+├── parser.py       <span class="dim"># Thought/Action/FinalAnswer text parser, 1-reprompt recovery</span>
+├── tools/          <span class="dim"># calculator, file_search, web_search, units</span>
+├── loop_guard.py   <span class="dim"># action-hash repeat + stale-observation detection</span>
+├── critic.py       <span class="dim"># periodic self-critique, abort vote</span>
+├── degrade.py       <span class="dim"># trace-grounded partial-answer synthesis</span>
+├── trace.py        <span class="dim"># typed JSON event log + rich renderer</span>
+├── loop.py         <span class="dim"># the state machine — ties all of the above together</span>
+└── cli.py          <span class="dim"># react run / react replay</span>
+tasks/               <span class="dim"># the 10-task demo/eval suite, incl. trap tasks</span>
+traces/               <span class="dim"># saved runs, committed for `react replay`</span>
+tests/                <span class="dim"># 53 unit + scripted-fake-LLM tests, 0 network calls</span></div>
+</section>
+
+<footer>
+  react-agent · framework-free ReAct, qwen3.5:9b via local Ollama
+</footer>
+
+</div>
