@@ -91,8 +91,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-guard",
         action="store_true",
         help=(
-            "Disable the action-hash loop guard. For the guarded-vs-unguarded "
-            "demo comparison — expect trap tasks to burn the full iteration "
+            "Disable both the action-hash loop guard and the self-critique "
+            "abort vote, leaving only the hard iteration cap (the naive "
+            "'unbounded agent' baseline). For the guarded-vs-unguarded demo "
+            "comparison — expect trap tasks to burn the full iteration "
             "budget instead of terminating early."
         ),
     )

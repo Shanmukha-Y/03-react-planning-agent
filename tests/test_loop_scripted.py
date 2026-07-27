@@ -4,6 +4,7 @@ graceful degradation actually work, not just that their helper functions
 do in isolation.
 """
 
+from react_agent.llm import LLMError
 from react_agent.loop import run
 from react_agent.trace import (
     CritiqueEvent,
@@ -161,11 +162,14 @@ def test_critic_continue_vote_does_not_interrupt_the_loop():
 
 def test_no_guard_mode_burns_the_full_iteration_budget_on_a_trap():
     # This is the guarded-vs-unguarded comparison from the demo script:
-    # with use_guard=False the exact same repeated-action trap is caught by
-    # nothing until the hard iteration cap, instead of stopping at step 3.
+    # with use_guard=False, neither the loop guard nor the critic can stop
+    # the exact same repeated-action trap before the hard iteration cap,
+    # instead of stopping at step 3. The critic must never even be called
+    # (ExplodingLLM enforces that), proving use_guard=False disables both
+    # soft guards, not just the hash check.
     repeated = react_step("search again", "calculator", "1/0")
     llm = FakeLLM([repeated] * 4 + ["No useful facts were gathered; budget exhausted."])
-    critic = ExplodingLLM()  # critic_every_n_steps default 3 divides 3, but abort disabled below
+    critic = ExplodingLLM()
 
     result = run(
         "compute something impossible",
@@ -174,12 +178,13 @@ def test_no_guard_mode_burns_the_full_iteration_budget_on_a_trap():
         tools=_tools(),
         max_iterations=4,
         use_guard=False,
-        critic_every_n_steps=100,  # isolate this test to the loop-guard comparison only
+        critic_every_n_steps=1,  # would fire every step if critic weren't also disabled
     )
 
     assert result.degraded
-    assert result.iterations_used == 4  # full budget burned, guard never intervened
+    assert result.iterations_used == 4  # full budget burned, neither soft guard intervened
     assert not [e for e in result.trace.events if isinstance(e, GuardWarningEvent)]
+    assert not [e for e in result.trace.events if isinstance(e, CritiqueEvent)]
     degrade_events = [e for e in result.trace.events if isinstance(e, DegradeEvent)]
     assert "maximum of 4 iterations" in degrade_events[0].reason
 
@@ -220,6 +225,72 @@ def test_two_consecutive_parse_failures_waste_exactly_one_step():
     parse_errors = [e for e in result.trace.events if isinstance(e, ParseErrorEvent)]
     assert len(parse_errors) == 2
     assert all(e.step == 1 for e in parse_errors)
+
+
+def test_llm_connectivity_failure_degrades_immediately_instead_of_crashing():
+    # A timeout/connection error talking to Ollama must never propagate as
+    # an unhandled exception out of run() — this is exactly the failure a
+    # shared, contended inference server produces in practice.
+    llm = FakeLLM(
+        [
+            LLMError("Could not reach Ollama at http://localhost:11434: timed out"),
+            "Partial answer: the backend went away before any facts were gathered.",
+        ]
+    )
+    critic = ExplodingLLM()
+
+    result = run("do anything", llm=llm, critic_llm=critic, tools=_tools())
+
+    assert result.degraded
+    assert result.iterations_used == 1
+    degrade_events = [e for e in result.trace.events if isinstance(e, DegradeEvent)]
+    assert len(degrade_events) == 1
+    assert "LLM backend error" in degrade_events[0].reason
+    assert result.answer == "Partial answer: the backend went away before any facts were gathered."
+
+
+def test_llm_failure_during_degradation_itself_falls_back_to_trace_only_summary():
+    # Even the *second* LLM call (degrade's own synthesis attempt) can fail
+    # if the backend is genuinely down. synthesize_partial_answer must fall
+    # back to a deterministic, trace-grounded summary rather than raising.
+    llm = FakeLLM(
+        [
+            react_step("try to find something", "calculator", "1 + 1"),
+            LLMError("backend unreachable"),  # the degrade-synthesis call itself fails
+        ]
+    )
+    critic = ExplodingLLM()
+
+    result = run("do anything", llm=llm, critic_llm=critic, tools=_tools(), max_iterations=1)
+
+    assert result.degraded
+    assert "not able to fully complete" in result.answer
+    assert "2" in result.answer  # the one real fact gathered (1 + 1) still surfaces
+
+
+def test_critic_backend_failure_does_not_abort_a_healthy_loop():
+    llm = FakeLLM(
+        [
+            react_step("step one", "calculator", "1 + 1"),
+            react_step("step two", "calculator", "2 + 2"),
+            react_step("step three", "calculator", "3 + 3"),
+            final_answer_step("wrapping up", "12"),
+        ]
+    )
+    # The critic call at step 3 fails, but that must not take the whole run
+    # down — the main loop is otherwise healthy and should finish normally.
+    critic = FakeLLM([LLMError("critic backend timed out")])
+
+    result = run(
+        "do something productive", llm=llm, critic_llm=critic, tools=_tools(), critic_every_n_steps=3
+    )
+
+    assert not result.degraded
+    assert result.answer == "12"
+    critiques = [e for e in result.trace.events if isinstance(e, CritiqueEvent)]
+    assert len(critiques) == 1
+    assert not critiques[0].abort_recommended
+    assert "critic unavailable" in critiques[0].text
 
 
 def test_unknown_tool_produces_error_observation_not_a_crash():

@@ -63,7 +63,11 @@ class OllamaClient:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
                 body = response.read().decode("utf-8")
-        except urllib.error.URLError as exc:
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            # A read timeout on a busy shared server surfaces as a bare
+            # TimeoutError/OSError, not a urllib.error.URLError — both are
+            # caught here so a slow backend degrades the agent run instead
+            # of crashing the process with a raw traceback.
             raise LLMError(
                 f"Could not reach Ollama at {self.host} (model={self.model}): {exc}"
             ) from exc

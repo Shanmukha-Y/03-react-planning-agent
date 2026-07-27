@@ -12,7 +12,11 @@ from __future__ import annotations
 
 
 class FakeLLM:
-    def __init__(self, responses: list[str]) -> None:
+    """``responses`` items are returned in order; an item that is itself an
+    exception instance is raised instead, so tests can script a connectivity
+    failure (e.g. ``LLMError("timed out")``) at a specific call."""
+
+    def __init__(self, responses: list) -> None:
         self._responses = list(responses)
         self.calls: list[tuple[str, str | None]] = []
 
@@ -23,7 +27,10 @@ class FakeLLM:
                 f"FakeLLM script exhausted after {len(self.calls)} call(s) — "
                 "the loop made more LLM calls than this test scripted."
             )
-        return self._responses.pop(0)
+        item = self._responses.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
 
     @property
     def remaining(self) -> int:

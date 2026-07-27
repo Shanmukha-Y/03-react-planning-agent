@@ -19,8 +19,9 @@ class Config:
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen3.5:9b"
 
-    # Generation
-    request_timeout_s: float = 120.0
+    # Generation. Generous by default: a shared local Ollama server under
+    # concurrent load can take well over a minute per call.
+    request_timeout_s: float = 240.0
     temperature: float = 0.2
 
     # Loop behavior

@@ -6,16 +6,20 @@ plain Python, with every safety rail visible in one place:
 - **Iteration budget** (``max_iterations``): a hard cap, always enforced,
   the backstop of last resort.
 - **Loop guard** (``loop_guard.py``): deterministic action-hash repeat
-  detection, no LLM involved. Can be disabled via ``use_guard=False`` for
-  the guarded-vs-unguarded demo comparison.
+  detection, no LLM involved.
 - **Self-critique** (``critic.py``): a periodic, independent model call
   that can vote to abort. Unlike the loop guard, this catches *semantic*
   non-progress (the agent keeps varying its approach but never actually
-  gets anywhere) — the kind of stall a hash comparison can't see.
+  gets anywhere) — the kind of stall a hash comparison can't see, and in
+  practice the one that catches an agent that dodges the hash check by
+  paraphrasing the same failing action each time.
 
-Any one of these firing routes to ``degrade.py`` for an honest partial
-answer. None of them alone is sufficient (see readme.html for why); all
-three together are what make the loop provably terminating in practice.
+``use_guard=False`` disables *both* the loop guard and the critic's abort
+vote, leaving only the hard iteration cap — this is the "naive unbounded
+agent" baseline for the guarded-vs-unguarded demo comparison. Any one of
+the three firing routes to ``degrade.py`` for an honest partial answer.
+None of them alone is sufficient (see readme.html for why); together they
+are what make the loop provably terminating in practice.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from typing import Callable
 from react_agent.config import CONFIG
 from react_agent.critic import run_critic
 from react_agent.degrade import synthesize_partial_answer
-from react_agent.llm import LLMClient
+from react_agent.llm import LLMClient, LLMError
 from react_agent.loop_guard import LoopGuard, action_hash
 from react_agent.parser import FORMAT_REMINDER, ParseError, ParsedStep, parse_model_output
 from react_agent.tools import Tool, default_toolbox
@@ -150,7 +154,14 @@ def run(
 
         # ---- Observe + Think ----
         transcript = _build_transcript(task, trace)
-        parsed = _think_step(llm, system_prompt, transcript, step, emit)
+        try:
+            parsed = _think_step(llm, system_prompt, transcript, step, emit)
+        except LLMError as exc:
+            # The backend itself is unreachable or timed out — retrying
+            # immediately is unlikely to help, so this degrades right away
+            # rather than burning the rest of the iteration budget on a
+            # backend that isn't responding.
+            return _degrade(llm, task, trace, step, emit, reason=f"LLM backend error: {exc}")
         if parsed is None:
             # Budget pressure is real: this whole exchange (including the
             # one reprompt) consumed one iteration and produced nothing.
@@ -216,22 +227,34 @@ def run(
                     )
                 )
 
-        if step < max_iterations and step % critic_every_n_steps == 0:
-            critique = run_critic(critic_llm, task, trace)
-            emit(
-                CritiqueEvent(
-                    step=step, text=critique.text, abort_recommended=critique.abort_recommended
+        if use_guard and step < max_iterations and step % critic_every_n_steps == 0:
+            try:
+                critique = run_critic(critic_llm, task, trace)
+            except LLMError as exc:
+                # The critic is a safety layer, not a dependency: if this
+                # one call fails, note it and keep going rather than
+                # crashing a run the main loop is otherwise handling fine.
+                # The iteration budget and loop guard remain as backstops.
+                emit(
+                    CritiqueEvent(
+                        step=step, text=f"critic unavailable: {exc}", abort_recommended=False
+                    )
                 )
-            )
-            if critique.abort_recommended:
-                return _degrade(
-                    llm,
-                    task,
-                    trace,
-                    step,
-                    emit,
-                    reason=f"Self-critique recommended stopping: {critique.text}",
+            else:
+                emit(
+                    CritiqueEvent(
+                        step=step, text=critique.text, abort_recommended=critique.abort_recommended
+                    )
                 )
+                if critique.abort_recommended:
+                    return _degrade(
+                        llm,
+                        task,
+                        trace,
+                        step,
+                        emit,
+                        reason=f"Self-critique recommended stopping: {critique.text}",
+                    )
 
     return _degrade(
         llm,
